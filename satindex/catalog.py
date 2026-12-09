@@ -229,6 +229,14 @@ def _tile_key(item):
     return m.group(0) if m else item["id"]
 
 
+def _geom_from_json(ogr, geojson):
+    """OGR geometry from a GeoJSON dict, or None if it cannot be parsed."""
+    try:
+        return ogr.CreateGeometryFromJson(json.dumps(geojson))
+    except (RuntimeError, TypeError, ValueError):
+        return None
+
+
 def _coverage(aoi_bbox, geoms):
     """Share of the AOI rectangle (lon/lat) covered by the item footprints."""
     try:
@@ -245,10 +253,7 @@ def _coverage(aoi_bbox, geoms):
     for g in geoms:
         if not g:
             continue
-        try:
-            geom = ogr.CreateGeometryFromJson(json.dumps(g))
-        except Exception:  # noqa: BLE001
-            continue
+        geom = _geom_from_json(ogr, g)
         if geom is None:
             continue
         if not geom.IsValid():

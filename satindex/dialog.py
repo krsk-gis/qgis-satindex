@@ -136,10 +136,7 @@ class SatIndexDialog(QDialog):
 
         # --- area
         self.extent_box = QgsExtentGroupBox()
-        try:
-            self.extent_box.setCheckable(False)
-        except Exception:  # noqa: BLE001
-            pass
+        self.extent_box.setCheckable(False)
         crs = self.canvas.mapSettings().destinationCrs()
         self.extent_box.setOriginalExtent(self.canvas.extent(), crs)
         self.extent_box.setCurrentExtent(self.canvas.extent(), crs)
