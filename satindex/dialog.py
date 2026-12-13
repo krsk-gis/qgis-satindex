@@ -3,8 +3,10 @@ import os
 from datetime import datetime
 
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem,
-                       QgsCoordinateTransform, QgsProject, QgsRasterLayer)
-from qgis.gui import QgsExtentGroupBox, QgsFileWidget, QgsProjectionSelectionWidget
+                       QgsCoordinateTransform, QgsFeatureRequest, QgsGeometry,
+                       QgsMapLayerProxyModel, QgsProject, QgsRasterLayer, QgsRectangle)
+from qgis.gui import (QgsExtentGroupBox, QgsFileWidget, QgsMapLayerComboBox,
+                      QgsProjectionSelectionWidget)
 from qgis.PyQt.QtCore import QDate, QSettings, Qt
 from qgis.PyQt.QtGui import QIcon
 from qgis.PyQt.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox,
@@ -86,6 +88,7 @@ class SatIndexDialog(QDialog):
         self._restore()
         self._sensor_changed()
         self.retranslate()
+        self._clip_layer_changed(self.cmb_clip.currentLayer())
         self.resize(1080, 860)
         self.setWindowIcon(QIcon(os.path.join(os.path.dirname(__file__), "icon.svg")))
 
@@ -144,6 +147,35 @@ class SatIndexDialog(QDialog):
         self.extent_box.setMapCanvas(self.canvas)
         self.extent_box.extentChanged.connect(self._update_estimate)
         left.addWidget(self.extent_box)
+
+        # --- clip polygon
+        self.grp_clip = QGroupBox()
+        self.grp_clip.setCheckable(True)
+        self.grp_clip.setChecked(False)
+        clf = QFormLayout(self.grp_clip)
+        self.cmb_clip = QgsMapLayerComboBox()
+        try:
+            poly_filter = QgsMapLayerProxyModel.PolygonLayer
+        except AttributeError:
+            from qgis.core import Qgis
+            poly_filter = Qgis.LayerFilter.PolygonLayer
+        self.cmb_clip.setFilters(poly_filter)
+        self.lbl_clip_layer = QLabel()
+        clf.addRow(self.lbl_clip_layer, self.cmb_clip)
+        crow = QHBoxLayout()
+        self.chk_clip_sel = QCheckBox()
+        self.chk_clip_sel.setChecked(True)
+        self.lbl_clip_info = QLabel()
+        self.lbl_clip_info.setStyleSheet("color: gray;")
+        crow.addWidget(self.chk_clip_sel)
+        crow.addStretch(1)
+        crow.addWidget(self.lbl_clip_info)
+        clf.addRow(crow)
+        self._clip_layer = None
+        self.grp_clip.toggled.connect(self._clip_changed)
+        self.cmb_clip.layerChanged.connect(self._clip_layer_changed)
+        self.chk_clip_sel.toggled.connect(self._clip_changed)
+        left.addWidget(self.grp_clip)
 
         srow = QHBoxLayout()
         self.btn_search = QPushButton()
@@ -296,7 +328,11 @@ class SatIndexDialog(QDialog):
         self.lbl_from.setText(t("date_from"))
         self.lbl_to.setText(t("date_to"))
         self.lbl_cloud.setText(t("max_cloud"))
-        self.extent_box.setTitle(t("area"))
+        self.extent_box.setTitleBase(t("area"))
+        self.grp_clip.setTitle(t("clip"))
+        self.lbl_clip_layer.setText(t("clip_layer"))
+        self.chk_clip_sel.setText(t("clip_selected"))
+        self._clip_info()
         self.btn_search.setText(t("search"))
         self.grp_results.setTitle(t("results"))
         self.table.setHorizontalHeaderLabels([t("col_date"), t("col_platform"), t("col_cloud"),
@@ -440,7 +476,102 @@ class SatIndexDialog(QDialog):
             self.spn_res.setValue(res)
         self._update_estimate()
 
+    # ---------------------------------------------------------------- clip
+    def _clip_active(self):
+        return self.grp_clip.isChecked() and self.cmb_clip.currentLayer() is not None
+
+    def _clip_features(self, with_geometry=True):
+        layer = self.cmb_clip.currentLayer()
+        if layer is None:
+            return []
+        if self.chk_clip_sel.isChecked():
+            return layer.selectedFeatures()
+        req = QgsFeatureRequest()
+        if not with_geometry:
+            req.setNoAttributes()
+        return list(layer.getFeatures(req))
+
+    def _clip_count(self):
+        layer = self.cmb_clip.currentLayer()
+        if layer is None:
+            return 0
+        return layer.selectedFeatureCount() if self.chk_clip_sel.isChecked() else layer.featureCount()
+
+    def _clip_bbox(self, dst_crs):
+        """Bounding box of the clip features in dst_crs (None if none)."""
+        layer = self.cmb_clip.currentLayer()
+        if layer is None or self._clip_count() == 0:
+            return None
+        if self.chk_clip_sel.isChecked():
+            rect = layer.boundingBoxOfSelected()
+        else:
+            rect = layer.extent()
+        if rect is None or rect.isEmpty():
+            return None
+        if layer.crs() == dst_crs:
+            return QgsRectangle(rect)
+        ct = QgsCoordinateTransform(layer.crs(), dst_crs, QgsProject.instance())
+        return ct.transformBoundingBox(rect)
+
+    def _clip_geometry(self, dst_crs):
+        """Dissolved clip geometry in dst_crs and the number of features."""
+        layer = self.cmb_clip.currentLayer()
+        feats = self._clip_features()
+        ct = None
+        if layer.crs() != dst_crs:
+            ct = QgsCoordinateTransform(layer.crs(), dst_crs, QgsProject.instance())
+        geoms = []
+        for f in feats:
+            g = QgsGeometry(f.geometry())
+            if g.isNull() or g.isEmpty():
+                continue
+            if ct is not None:
+                g.transform(ct)
+            if not g.isGeosValid():
+                g = g.makeValid()
+            geoms.append(g)
+        if not geoms:
+            return None, 0
+        union = QgsGeometry.unaryUnion(geoms) if len(geoms) > 1 else geoms[0]
+        if union is None or union.isNull() or union.isEmpty():
+            return None, 0
+        return union, len(geoms)
+
+    def _clip_layer_changed(self, layer):
+        if self._clip_layer is not None:
+            try:
+                self._clip_layer.selectionChanged.disconnect(self._clip_changed)
+            except (TypeError, RuntimeError):
+                pass
+        self._clip_layer = layer
+        if layer is not None:
+            layer.selectionChanged.connect(self._clip_changed)
+        self._clip_changed()
+
+    def _clip_info(self):
+        if not hasattr(self, "lbl_clip_info"):
+            return
+        layer = self.cmb_clip.currentLayer()
+        if layer is None:
+            self.lbl_clip_info.setText(self.tr_("clip_no_layer"))
+        else:
+            self.lbl_clip_info.setText(self.tr_("clip_count", n=self._clip_count()))
+
+    def _clip_changed(self, *_):
+        if not hasattr(self, "lbl_estimate"):
+            return
+        self._clip_info()
+        active = self._clip_active()
+        self.extent_box.setEnabled(not active)
+        if active:
+            rect = self._clip_bbox(self.extent_box.outputCrs())
+            if rect is not None:
+                self.extent_box.setOutputExtentFromUser(rect, self.extent_box.outputCrs())
+        self._update_estimate()
+
     def _extent_in(self, dst_crs):
+        if self._clip_active():
+            return self._clip_bbox(dst_crs)
         rect = self.extent_box.outputExtent()
         src = self.extent_box.outputCrs()
         if rect is None or rect.isEmpty() or not src.isValid():
@@ -566,7 +697,14 @@ class SatIndexDialog(QDialog):
         if not out_dir:
             return self._error(t("err_no_folder"))
         dst = self._out_crs()
-        rect = self._extent_in(dst)
+        clip_geom, clip_n = None, 0
+        if self._clip_active():
+            clip_geom, clip_n = self._clip_geometry(dst)
+            if clip_geom is None:
+                return self._error(t("err_no_clip"))
+            rect = clip_geom.boundingBox()
+        else:
+            rect = self._extent_in(dst)
         if rect is None:
             return self._error(t("err_no_extent"))
         self._save()
@@ -585,6 +723,9 @@ class SatIndexDialog(QDialog):
             "res": self.spn_res.value(),
             "out_dir": out_dir,
             "lang": self.tr_.lang,
+            "clip_wkt": clip_geom.asWkt() if clip_geom is not None else None,
+            "clip_name": self.cmb_clip.currentLayer().name() if clip_geom is not None else None,
+            "clip_count": clip_n,
         }
         self._crs_authid = dst.authid()
         self.progress.setValue(0)

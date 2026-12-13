@@ -11,7 +11,7 @@ import warnings
 from datetime import datetime
 
 import numpy as np
-from osgeo import gdal
+from osgeo import gdal, ogr, osr
 
 from . import catalog
 from .indices import (INDEX_BY_ID, STACK_ORDER, bad_pixels, compute_index,
@@ -103,6 +103,7 @@ class Engine:
         self._steps_done = 0
         self._steps_total = 1
         self.hu = job.get("lang", "hu") == "hu"
+        self.inside = None
 
     # -- messages ---------------------------------------------------------
     def _t(self, hu, en):
@@ -341,6 +342,36 @@ class Engine:
         ds = None
         return path
 
+    def _clip_mask(self):
+        """Boolean array, True for pixels whose centre is inside the clip polygon."""
+        wkt = self.job.get("clip_wkt")
+        if not wkt:
+            return None
+        g = self.grid
+        srs = osr.SpatialReference()
+        srs.ImportFromWkt(g.crs_wkt)
+        if hasattr(osr, "OAMS_TRADITIONAL_GIS_ORDER"):
+            srs.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+        vdrv = ogr.GetDriverByName("Memory") or ogr.GetDriverByName("MEM")
+        vds = vdrv.CreateDataSource("clip")
+        lyr = vds.CreateLayer("clip", srs, ogr.wkbUnknown)
+        feat = ogr.Feature(lyr.GetLayerDefn())
+        geom = ogr.CreateGeometryFromWkt(wkt)
+        if geom is None:
+            raise ValueError("invalid clip geometry")
+        feat.SetGeometry(geom)
+        lyr.CreateFeature(feat)
+        rds = gdal.GetDriverByName("MEM").Create("", g.width, g.height, 1, gdal.GDT_Byte)
+        rds.SetGeoTransform(g.geotransform)
+        rds.SetProjection(g.crs_wkt)
+        gdal.RasterizeLayer(rds, [1], lyr, burn_values=[1])
+        mask = rds.GetRasterBand(1).ReadAsArray().astype(bool)
+        rds, vds = None, None
+        if not mask.any():
+            raise ValueError(self._t("A vágópoligon kisebb egy pixelnél, válassz finomabb felbontást.",
+                                     "The clip polygon is smaller than one pixel, use a finer resolution."))
+        return mask
+
     @staticmethod
     def _percentiles(arr):
         v = arr[np.isfinite(arr)]
@@ -356,7 +387,11 @@ class Engine:
             self.log(self._t(f"  {d['id']}: hiányzó sáv, kihagyva",
                              f"  {d['id']}: missing band, skipped"))
             return
-        valid = np.isfinite(arrays[0]).mean() * 100.0
+        if self.inside is not None:
+            arrays = [np.where(self.inside, a, np.nan).astype(np.float32) for a in arrays]
+            valid = np.isfinite(arrays[0])[self.inside].mean() * 100.0
+        else:
+            valid = np.isfinite(arrays[0]).mean() * 100.0
         if valid == 0:
             self.log(self._t(f"  {d['id']}: nincs érvényes pixel (felhő vagy lefedetlen terület)",
                              f"  {d['id']}: no valid pixels (clouds or no coverage)"))
@@ -432,6 +467,11 @@ class Engine:
                 f"A kimenet túl nagy ({g.width} × {g.height} pixel). Válassz kisebb területet vagy durvább felbontást.",
                 f"Output too large ({g.width} × {g.height} pixels). Use a smaller area or a coarser resolution."))
         os.makedirs(job["out_dir"], exist_ok=True)
+        self.inside = self._clip_mask()
+        if self.inside is not None:
+            self.log(self._t(
+                f"Kivágás: {job.get('clip_name')} ({job.get('clip_count')} elem, {int(self.inside.sum())} pixel)",
+                f"Clip: {job.get('clip_name')} ({job.get('clip_count')} features, {int(self.inside.sum())} pixels)"))
         sel, band_list, want_lst = self._plan()
         groups = job["groups"]
         n_items = sum(len(gr["items"]) for gr in groups)
@@ -527,6 +567,9 @@ class Engine:
                  + self._t("hó", "snow") + f" = {job.get('snow', False)}")
         L.append(self._t("Felbontás", "Resolution") + f" = {self.grid.res:g}")
         L.append(self._t("Kiterjedés", "Extent") + f" = {self.grid.bounds}")
+        if job.get("clip_wkt"):
+            L.append(self._t("Kivágás", "Clip") + f" = {job.get('clip_name')} "
+                     f"({job.get('clip_count')} " + self._t("elem", "features") + ")")
         L.append("")
         L.append(self._t("Felvételek (STAC item azonosítók)", "Acquisitions (STAC item ids)") + ":")
         for gr in job["groups"]:

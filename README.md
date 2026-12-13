@@ -28,6 +28,7 @@ and computes the outputs locally. Nothing ready made is downloaded except the ra
 * Individually selected bands (surface reflectance, brightness temperature), as one multiband file or one file per band
 * One output per acquisition date, or a median composite of the selected dates
 * Any CRS and resolution, Float32 GeoTIFF, styled layers loaded into the project
+* Clipping to a polygon layer, to all features or only to the selected ones (e.g. one settlement selected on a municipality layer)
 * A `satindex_*_info.txt` log with the STAC item ids and formulas of every run
 
 Cloud masking uses SCL (Sentinel-2), QA_PIXEL (Landsat), Fmask (HLS) or the MODIS state band.
@@ -51,7 +52,7 @@ No extra Python packages are needed.
 ## Usage
 
 1. Choose a sensor, a period and the maximum cloud cover.
-2. Set the area of interest (map canvas, layer extent or draw a rectangle) and press **Search**.
+2. Set the area of interest (map canvas, layer extent or draw a rectangle), or tick **Clip to polygon** and pick a polygon layer (all or only selected features), then press **Search**.
 3. Tick acquisitions in the table. **Best 5** picks the most complete and least cloudy ones.
 4. Choose indices and bands, single dates or median composite, CRS, resolution and output folder,
    then **Start computation**.
@@ -70,6 +71,7 @@ GeoTIFF sávokból GDAL-lal csak a vizsgálati területet olvassa be, és a muta
 * Valós és hamisszínes kompozit, egyesével kiválasztható sávok
 * Külön kimenet dátumonként vagy medián kompozit, felhő- és árnyékmaszkolás
 * Tetszőleges vetület (pl. EOV) és felbontás, a futás adatait rögzítő naplófájl
+* Kivágás poligonréteggel, az összes vagy csak a kijelölt elemekkel (pl. egy településhatár-rétegen kijelölt település)
 
 Telepítés a legfrissebb [kiadás](https://github.com/krsk-gis/qgis-satindex/releases) ZIP-jéből a
 *Bővítmények → Bővítmények kezelése és telepítése → Telepítés ZIP-ből* menüponttal.
