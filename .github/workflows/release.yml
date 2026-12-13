@@ -1,13 +1,11 @@
 name: Release plugin ZIP
 
-# A new version in satindex/metadata.txt pushed to main creates the tag
-# v<version>, a GitHub release and the plugin ZIP automatically.
+# Every push to main checks satindex/metadata.txt. If tag v<version> does
+# not exist yet, it creates the tag, a GitHub release and the plugin ZIP.
 on:
   push:
     branches:
       - main
-    paths:
-      - "satindex/metadata.txt"
   workflow_dispatch:
 
 permissions:
