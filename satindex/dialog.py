@@ -20,7 +20,7 @@ from . import catalog
 from .engine import MAX_PIXELS
 from .i18n import Tr
 from .indices import BAND_LABELS, INDICES, STACK_ORDER
-from .styling import apply_style
+from .styling import apply_gray, apply_style
 from .tasks import ComputeTask, SearchTask
 
 SETTINGS = "SatIndex/"
@@ -224,10 +224,11 @@ class SatIndexDialog(QDialog):
         cl.addWidget(self.rb_each)
         cl.addWidget(self.rb_median)
         mrow = QHBoxLayout()
-        self.chk_mask, self.chk_snow = QCheckBox(), QCheckBox()
+        self.chk_mask, self.chk_snow, self.chk_water = QCheckBox(), QCheckBox(), QCheckBox()
         self.chk_mask.setChecked(True)
         mrow.addWidget(self.chk_mask)
         mrow.addWidget(self.chk_snow)
+        mrow.addWidget(self.chk_water)
         mrow.addStretch(1)
         cl.addLayout(mrow)
         self.grp_idx = QGroupBox()
@@ -287,8 +288,14 @@ class SatIndexDialog(QDialog):
         self.file_widget.setStorageMode(_enum(QgsFileWidget, "GetDirectory", "StorageMode.GetDirectory"))
         self.lbl_folder = QLabel()
         of.addRow(self.lbl_folder, self.file_widget)
+        self.lbl_scale = QLabel()
+        self.cmb_scale = QComboBox()
+        for k in ("percentile", "shared", "minmax"):
+            self.cmb_scale.addItem(k, k)
+        of.addRow(self.lbl_scale, self.cmb_scale)
         self.chk_load = QCheckBox()
         self.chk_load.setChecked(True)
+        self.chk_load.toggled.connect(lambda on: self.cmb_scale.setEnabled(on))
         of.addRow("", self.chk_load)
         right.addWidget(self.grp_out)
 
@@ -346,6 +353,12 @@ class SatIndexDialog(QDialog):
         self.rb_median.setText(t("mode_median"))
         self.chk_mask.setText(t("mask"))
         self.chk_snow.setText(t("snow"))
+        self.chk_water.setText(t("water"))
+        self.chk_water.setToolTip(t("water_tip"))
+        self.lbl_scale.setText(t("scale"))
+        for i in range(self.cmb_scale.count()):
+            self.cmb_scale.setItemText(i, t("scale_" + self.cmb_scale.itemData(i)))
+        self.cmb_scale.setToolTip(t("scale_tip"))
         self.grp_idx.setTitle(t("indices"))
         lang = t.lang
         self.grp_bands.setTitle(t("bands"))
@@ -400,6 +413,9 @@ class SatIndexDialog(QDialog):
         self.chk_separate.setChecked(str(s.value(SETTINGS + "bands_separate", "false")).lower() == "true")
         self.chk_mask.setChecked(str(s.value(SETTINGS + "mask", "true")).lower() == "true")
         self.chk_snow.setChecked(str(s.value(SETTINGS + "snow", "false")).lower() == "true")
+        self.chk_water.setChecked(str(s.value(SETTINGS + "water", "false")).lower() == "true")
+        idx = self.cmb_scale.findData(s.value(SETTINGS + "scale", "percentile"))
+        self.cmb_scale.setCurrentIndex(max(0, idx))
         self.rb_median.setChecked(s.value(SETTINGS + "mode", "each") == "median")
         folder = s.value(SETTINGS + "folder", "") or os.path.join(os.path.expanduser("~"), "SatIndex")
         self.file_widget.setFilePath(folder)
@@ -415,6 +431,8 @@ class SatIndexDialog(QDialog):
         s.setValue(SETTINGS + "bands_separate", "true" if self.chk_separate.isChecked() else "false")
         s.setValue(SETTINGS + "mask", "true" if self.chk_mask.isChecked() else "false")
         s.setValue(SETTINGS + "snow", "true" if self.chk_snow.isChecked() else "false")
+        s.setValue(SETTINGS + "water", "true" if self.chk_water.isChecked() else "false")
+        s.setValue(SETTINGS + "scale", self.cmb_scale.currentData())
         s.setValue(SETTINGS + "mode", "median" if self.rb_median.isChecked() else "each")
         s.setValue(SETTINGS + "folder", self.file_widget.filePath())
 
@@ -717,6 +735,7 @@ class SatIndexDialog(QDialog):
             "bands_separate": self.chk_separate.isChecked(),
             "mask": self.chk_mask.isChecked(),
             "snow": self.chk_snow.isChecked(),
+            "water": self.chk_water.isChecked(),
             "lst_method": self.cmb_lst.currentData() or "mono",
             "crs_wkt": dst.toWkt(),
             "bounds": (rect.xMinimum(), rect.yMinimum(), rect.xMaximum(), rect.yMaximum()),
@@ -767,19 +786,52 @@ class SatIndexDialog(QDialog):
         name = f"{self.tr_('group_prefix')} {catalog.PROFILES[catalog.SENSORS[job['sensor']]['collections'][0]]['short']} " \
                f"{datetime.now().strftime('%H:%M')}"
         group = root.insertGroup(0, name)
+        ranges = self._style_ranges(outputs, self.cmb_scale.currentData())
         for o in outputs:
             layer = QgsRasterLayer(o["path"], o["name"], "gdal")
             if not layer.isValid():
                 self._log(f"! {o['path']}")
                 continue
+            lo, hi = ranges.get(id(o), (None, None))
             if o["kind"] in ("index", "lst"):
-                apply_style(layer, o)
+                apply_style(layer, o, lo, hi)
+            elif o["kind"] == "band" and lo is not None:
+                apply_gray(layer, lo, hi)
             elif o["kind"] == "stack":
                 self._style_stack(layer)
             project.addMapLayer(layer, False)
             node = group.addLayer(layer)
             if node is not None and o["kind"] == "stack":
                 node.setItemVisibilityChecked(False)
+
+    @staticmethod
+    def _style_ranges(outputs, mode):
+        """Colour scale limits per output.
+
+        percentile : each layer from its own 2nd and 98th percentile
+        shared     : layers of the same index or band share one scale,
+                     from the lowest 2nd and highest 98th percentile
+        minmax     : each layer from its own full minimum and maximum
+        """
+        ranges = {}
+        if mode == "minmax":
+            for o in outputs:
+                ranges[id(o)] = (o.get("min"), o.get("max"))
+        elif mode == "shared":
+            by_id = {}
+            for o in outputs:
+                if o.get("p2") is not None:
+                    by_id.setdefault(o["id"], []).append(o)
+            for group in by_id.values():
+                lo = min(o["p2"] for o in group)
+                hi = max(o["p98"] for o in group)
+                for o in group:
+                    ranges[id(o)] = (lo, hi)
+        else:
+            for o in outputs:
+                if o["kind"] != "band":
+                    ranges[id(o)] = (o.get("p2"), o.get("p98"))
+        return ranges
 
     @staticmethod
     def _style_stack(layer):

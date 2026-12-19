@@ -39,6 +39,19 @@ STRINGS = {
     "mode_median": ("Medián kompozit a kiválasztott dátumokból", "Median composite of the selected dates"),
     "mask": ("Felhő és árnyék maszkolása", "Mask clouds and shadows"),
     "snow": ("Hó és jég maszkolása", "Mask snow and ice"),
+    "water": ("Vízfelületek maszkolása", "Mask water"),
+    "water_tip": ("A szenzor saját minőségi sávja alapján (Sentinel-2 SCL, Landsat QA_PIXEL, HLS Fmask, "
+                  "MODIS földfelszín/víz jelző). A vízpixelek nodata értéket kapnak.",
+                  "From the sensor's own quality band (Sentinel-2 SCL, Landsat QA_PIXEL, HLS Fmask, "
+                  "MODIS land/water flag). Water pixels become no data."),
+    "scale": ("Színskála", "Colour scale"),
+    "scale_percentile": ("Rétegenként, 2–98% percentilis levágással", "Per layer, 2–98% percentile cut"),
+    "scale_shared": ("Közös skála az azonos mutatójú rétegeknek", "Shared scale for layers of the same index"),
+    "scale_minmax": ("Rétegenként egyedi, teljes min–max", "Per layer, full min–max"),
+    "scale_tip": ("Közös skálával a dátumok és kompozitok színei közvetlenül összehasonlíthatók. "
+                  "A közös tartomány a rétegek legkisebb 2%-os és legnagyobb 98%-os percentilise.",
+                  "With a shared scale the colours of different dates are directly comparable. "
+                  "The shared range is the lowest 2nd and the highest 98th percentile of the layers."),
     "indices": ("Mutatók és kompozitok", "Indices and composites"),
     "bands": ("Sávok egyesével", "Individual bands"),
     "bands_separate": ("Minden sáv külön fájlba (különben egy többsávos fájl)",

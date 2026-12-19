@@ -68,6 +68,9 @@ BAND_LABELS = {
 }
 
 
+NORMALIZED = {"NDVI", "NDRE", "NDWI", "MNDWI", "NDMI", "NBR", "NDBI", "BSI"}
+
+
 def _nd(a, b):
     return (a - b) / (a + b)
 
@@ -102,6 +105,10 @@ def compute_index(idx_id, b):
             raise KeyError(idx_id)
     out = out.astype(np.float32)
     out[~np.isfinite(out)] = np.nan
+    if idx_id in NORMALIZED:
+        # values outside [-1, 1] only come from negative surface reflectance
+        # (dark pixels after the BOA offset), they are not valid index values
+        out[(out < -1.0) | (out > 1.0)] = np.nan
     return out
 
 
@@ -160,7 +167,36 @@ def _bit(a, n):
     return ((a >> n) & 1).astype(bool)
 
 
-def bad_pixels(kind, qa, nodata=None, snow=False):
+def water_pixels(kind, qa):
+    """True where the quality band flags water."""
+    qa = qa.astype(np.int64)
+    if kind == "scl":
+        return qa == 6
+    if kind == "landsat":
+        return _bit(qa, 7)
+    if kind == "fmask":
+        return _bit(qa, 5)
+    if kind == "modis":
+        # land/water flag, bits 3-5: 1 = land, 2 = coastline or lake shore
+        lw = (qa >> 3) & 7
+        return ~np.isin(lw, [1, 2])
+    return np.zeros(qa.shape, dtype=bool)
+
+
+def bad_pixels(kind, qa, nodata=None, snow=False, clouds=True, water=False):
+    """True where the pixel must be discarded. clouds=False keeps clouds
+    (only no data, and water if asked, are removed)."""
+    bad = _cloud_pixels(kind, qa, snow) if clouds else np.zeros(qa.shape, dtype=bool)
+    if water:
+        bad |= water_pixels(kind, qa)
+    if kind == "fmask":
+        bad |= qa == 255
+    if nodata is not None:
+        bad |= qa == nodata
+    return bad
+
+
+def _cloud_pixels(kind, qa, snow=False):
     qa = qa.astype(np.int64)
     if kind == "scl":
         bad = np.isin(qa, [0, 1, 3, 8, 9, 10])
@@ -182,6 +218,4 @@ def bad_pixels(kind, qa, nodata=None, snow=False):
             bad |= _bit(qa, 12) | _bit(qa, 15)
     else:
         bad = np.zeros(qa.shape, dtype=bool)
-    if nodata is not None:
-        bad |= qa == nodata
     return bad

@@ -169,7 +169,9 @@ class Engine:
         return self.grid.crs_wkt.strip().upper().startswith(("GEOGCS", "GEOGCRS"))
 
     def _item_mask(self, item):
-        if not self.job.get("mask", True):
+        clouds = self.job.get("mask", True)
+        water = self.job.get("water", False)
+        if not clouds and not water:
             return None
         key = item["id"]
         if key in self._mask_cache:
@@ -182,7 +184,8 @@ class Engine:
             return None
         dst_nd = mdef["nodata"] if mdef["nodata"] is not None else -1
         qa = self._warp(asset["href"], "near", mdef["nodata"], gdal.GDT_Int32, dst_nd)
-        bad = bad_pixels(mdef["kind"], qa, mdef["nodata"], self.job.get("snow", False))
+        bad = bad_pixels(mdef["kind"], qa, mdef["nodata"], self.job.get("snow", False),
+                         clouds=clouds, water=water)
         bad |= qa == dst_nd
         self._mask_cache[key] = bad
         self._step()
@@ -399,8 +402,13 @@ class Engine:
         meta = dict(meta, index=d["id"], formula=d["formula"], valid_percent=f"{valid:.1f}")
         path = self._write(f"{prefix}_{d['id']}", arrays, descriptions, meta)
         p2, p98 = self._percentiles(arrays[0]) if len(arrays) == 1 else (None, None)
+        vmin = vmax = None
+        if len(arrays) == 1:
+            fin = arrays[0][np.isfinite(arrays[0])]
+            if fin.size:
+                vmin, vmax = float(fin.min()), float(fin.max())
         out = {"path": path, "id": d["id"], "kind": d["kind"],
-               "p2": p2, "p98": p98, "valid": valid,
+               "p2": p2, "p98": p98, "min": vmin, "max": vmax, "valid": valid,
                "name": os.path.splitext(os.path.basename(path))[0]}
         if "ramp" in d:
             out["ramp"], out["invert"] = d["ramp"], d.get("invert", False)
@@ -487,6 +495,7 @@ class Engine:
             "source": "Microsoft Planetary Computer STAC",
             "created": datetime.now().isoformat(timespec="seconds"),
             "cloud_mask": job.get("mask", True),
+            "water_mask": job.get("water", False),
         }
         if job["mode"] == "each":
             for gr in groups:
@@ -565,6 +574,7 @@ class Engine:
         L.append(self._t("Mód", "Mode") + f" = {job['mode']}")
         L.append(self._t("Felhőmaszk", "Cloud mask") + f" = {job.get('mask', True)}, "
                  + self._t("hó", "snow") + f" = {job.get('snow', False)}")
+        L.append(self._t("Vízmaszk", "Water mask") + f" = {job.get('water', False)}")
         L.append(self._t("Felbontás", "Resolution") + f" = {self.grid.res:g}")
         L.append(self._t("Kiterjedés", "Extent") + f" = {self.grid.bounds}")
         if job.get("clip_wkt"):

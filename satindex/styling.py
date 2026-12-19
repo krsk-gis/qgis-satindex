@@ -27,11 +27,33 @@ def _ramp(name, invert):
     return ramp
 
 
-def apply_style(layer, output):
+def apply_gray(layer, lo, hi):
+    """Stretch a single band grey layer between lo and hi."""
+    from qgis.core import QgsContrastEnhancement
+    if lo is None or hi is None or hi <= lo:
+        return
+    r = layer.renderer()
+    if not hasattr(r, "setContrastEnhancement"):
+        return
+    ce = QgsContrastEnhancement(layer.dataProvider().dataType(1))
+    try:
+        alg = QgsContrastEnhancement.StretchToMinimumMaximum
+    except AttributeError:
+        alg = QgsContrastEnhancement.ContrastEnhancementAlgorithm.StretchToMinimumMaximum
+    ce.setContrastEnhancementAlgorithm(alg)
+    ce.setMinimumValue(lo)
+    ce.setMaximumValue(hi)
+    r.setContrastEnhancement(ce)
+    layer.triggerRepaint()
+
+
+def apply_style(layer, output, lo=None, hi=None):
+    """Colour ramp between lo and hi (default: the 2nd and 98th percentile)."""
     d = INDEX_BY_ID.get(output["id"]) or output
     if d.get("kind") not in ("index", "lst") or "ramp" not in d:
         return
-    lo, hi = output.get("p2"), output.get("p98")
+    if lo is None or hi is None:
+        lo, hi = output.get("p2"), output.get("p98")
     if lo is None or hi is None or hi <= lo:
         return
     ramp = _ramp(d["ramp"], d["invert"])

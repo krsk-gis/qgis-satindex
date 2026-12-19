@@ -31,7 +31,8 @@ and computes the outputs locally. Nothing ready made is downloaded except the ra
 * Clipping to a polygon layer, to all features or only to the selected ones (e.g. one settlement selected on a municipality layer)
 * A `satindex_*_info.txt` log with the STAC item ids and formulas of every run
 
-Cloud masking uses SCL (Sentinel-2), QA_PIXEL (Landsat), Fmask (HLS) or the MODIS state band.
+Cloud masking, and optional water masking, use SCL (Sentinel-2), QA_PIXEL (Landsat), Fmask (HLS) or the MODIS state band.
+The colour scale of the loaded layers can be set per layer (2–98% percentile cut or full min–max) or shared by all layers of the same index, so that dates are directly comparable.
 Adjacent tiles of one overpass are mosaicked automatically.
 
 ### Land surface temperature
@@ -69,7 +70,8 @@ GeoTIFF sávokból GDAL-lal csak a vizsgálati területet olvassa be, és a muta
 * Sentinel-2, Landsat 4–9, HLS és MODIS felvételek keresése terület, időszak és felhőborítottság szerint
 * NDVI, EVI, SAVI, NDRE, NDWI, MNDWI, NDMI, NBR, NDBI, BSI és felszínhőmérséklet helyi számítása
 * Valós és hamisszínes kompozit, egyesével kiválasztható sávok
-* Külön kimenet dátumonként vagy medián kompozit, felhő- és árnyékmaszkolás
+* Külön kimenet dátumonként vagy medián kompozit, felhő-, árnyék- és igény szerint vízmaszkolás
+* Színskála rétegenként (percentilis levágással vagy teljes min–max) vagy közösen az azonos mutatójú rétegeknek
 * Tetszőleges vetület (pl. EOV) és felbontás, a futás adatait rögzítő naplófájl
 * Kivágás poligonréteggel, az összes vagy csak a kijelölt elemekkel (pl. egy településhatár-rétegen kijelölt település)
 
