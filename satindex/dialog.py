@@ -786,7 +786,8 @@ class SatIndexDialog(QDialog):
         name = f"{self.tr_('group_prefix')} {catalog.PROFILES[catalog.SENSORS[job['sensor']]['collections'][0]]['short']} " \
                f"{datetime.now().strftime('%H:%M')}"
         group = root.insertGroup(0, name)
-        ranges = self._style_ranges(outputs, self.cmb_scale.currentData())
+        mode = self.cmb_scale.currentData()
+        ranges = self._style_ranges(outputs, mode)
         for o in outputs:
             layer = QgsRasterLayer(o["path"], o["name"], "gdal")
             if not layer.isValid():
@@ -794,9 +795,9 @@ class SatIndexDialog(QDialog):
                 continue
             lo, hi = ranges.get(id(o), (None, None))
             if o["kind"] in ("index", "lst"):
-                apply_style(layer, o, lo, hi)
+                apply_style(layer, o, lo, hi, mode)
             elif o["kind"] == "band" and lo is not None:
-                apply_gray(layer, lo, hi)
+                apply_gray(layer, lo, hi, mode)
             elif o["kind"] == "stack":
                 self._style_stack(layer)
             project.addMapLayer(layer, False)
@@ -829,8 +830,7 @@ class SatIndexDialog(QDialog):
                     ranges[id(o)] = (lo, hi)
         else:
             for o in outputs:
-                if o["kind"] != "band":
-                    ranges[id(o)] = (o.get("p2"), o.get("p98"))
+                ranges[id(o)] = (o.get("p2"), o.get("p98"))
         return ranges
 
     @staticmethod

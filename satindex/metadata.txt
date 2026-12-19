@@ -4,7 +4,7 @@ qgisMinimumVersion=3.22
 qgisMaximumVersion=4.99
 description=Search free Sentinel-2, Landsat, HLS and MODIS imagery and compute spectral indices and land surface temperature locally (Hungarian / English).
 about=SatIndex searches the Microsoft Planetary Computer STAC catalogue (no account needed), reads only the area of interest from the cloud optimised GeoTIFF bands with GDAL, and computes NDVI, EVI, SAVI, NDRE, NDWI, MNDWI, NDMI, NBR, NDBI, BSI, land surface temperature, true and false colour composites or individually selected bands on your own computer. Single dates or median composites, cloud and optional water masking from SCL, QA_PIXEL, Fmask or the MODIS state band, per layer or shared colour scales, output in any CRS and resolution, optionally clipped to the selected features of a polygon layer. No extra Python packages are required. The user interface follows the QGIS language (Hungarian or English).
-version=1.2.0
+version=1.2.1
 author=Olivér Kriska, University of Szeged
 email=kriska.oliver@szte.hu
 homepage=https://github.com/krsk-gis/qgis-satindex
@@ -17,6 +17,7 @@ experimental=False
 deprecated=False
 supportsQt6=True
 changelog=
+    1.2.1 Layer properties show how the colour scale limits were set (cumulative cut, min-max or user defined), with exact statistics
     1.2.0 Optional water mask from the quality bands, colour scale choice (per layer percentile, shared scale, per layer min-max), normalized indices limited to the valid -1 to 1 range
     1.1.1 First stable (non-experimental) release
     1.1.0 Clip outputs to a polygon layer, to all or only to the selected features
